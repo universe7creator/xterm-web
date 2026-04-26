@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>xTerm Web Terminal — Terminal in Your Browser</title>
+  <meta name="description" content="A fully functional terminal in your browser powered by xterm.js. Practice Linux commands, navigate virtual file systems, and learn terminal skills without installing anything.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://xterm-web.vercel.app">
+  
+  <!-- xterm.js CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <style>
+    :root {
+      --bg-primary: #0d1117;
+      --bg-secondary: #161b22;
+      --text-primary: #e6edf3;
+      --text-secondary: #8b949e;
+      --accent: #58a6ff;
+      --accent-green: #3fb950;
+      --accent-yellow: #d29922;
+      --accent-red: #f85149;
+      --border: #30363d;
+    }
+    
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    
+    /* Header */
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    
+    .header-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    
+    .header-actions {
+      display: flex;
+      gap: 8px;
+    }
+    
+    .btn {
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    
+    .btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    
+    .btn.theme-btn { display: none; }
+    
+    /* Terminal container */
+    .terminal-container {
+      flex: 1;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    #terminal {
+      flex: 1;
+      min-height: 0;
+    }
+    
+    /* xterm.js overrides */
+    .xterm {
+      height: 100%;
+      padding: 8px;
+    }
+    
+    .xterm-viewport {
+      overflow-y: auto !important;
+    }
+    
+    /* Status bar */
+    .status-bar {
+      background: var(--bg-secondary);
+      border-top: 1px solid var(--border);
+      padding: 6px 20px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+    
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+    }
+    
+    .status-dot.error { background: var(--accent-red); }
+    
+    /* Theme overlay */
+    .theme-selector {
+      display: none;
+      position: fixed;
+      top: 60px;
+      right: 20px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      z-index: 100;
+    }
+    
+    .theme-selector.visible { display: block; }
+    
+    .theme-option {
+      padding: 8px 16px;
+      cursor: pointer;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    
+    .theme-option:hover { background: var(--bg-primary); }
+    
+    .theme-option.active { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <div class="header">
+    <span class="header-title">xTerm Web Terminal</span>
+    <div class="header-actions">
+      <button class="btn theme-btn" id="themeToggle">Theme</button>
+      <button class="btn" id="clearBtn">Clear</button>
+      <button class="btn" id="helpBtn">Help</button>
+    </div>
+  </div>
+  
+  <!-- Terminal -->
+  <div class="terminal-container">
+    <div id="terminal"></div>
+  </div>
+  
+  <!-- Status bar -->
+  <div class="status-bar">
+    <div class="status-item">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Ready</span>
+    </div>
+    <div class="status-item">
+      <span id="cmdCount">0 commands</span>
+    </div>
+    <div class="status-item">
+      <span id="themeName">Default Dark</span>
+    </div>
+  </div>
+  
+  <!-- Theme selector -->
+  <div class="theme-selector" id="themeSelector">
+    <div class="theme-option" data-theme="dark">Default Dark</div>
+    <div class="theme-option" data-theme="light">Light</div>
+    <div class="theme-option" data-theme="solarized">Solarized</div>
+    <div class="theme-option" data-theme="monokai">Monokai</div>
+    <div class="theme-option" data-theme="nord">Nord</div>
+    <div class="theme-option" data-theme="dracula">Dracula</div>
+  </div>
+
+  <!-- xterm.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-search@0.15.0/lib/addon-search.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-webgl@0.18.0/lib/addon-webgl.min.js"></script>
+  
+  <script>
+    // ============================================================
+    // Virtual File System
+    // ============================================================
+    class VirtualFileSystem {
+      constructor() {
+        this.files = {
+          '/': ['home'],
+          '/home': ['guest'],
+          '/home/guest': ['documents', 'downloads', '.bashrc', '.profile'],
+          '/home/guest/documents': ['readme.md', 'notes.txt', 'projects'],
+          '/home/guest/documents/readme.md': '# Welcome to xTerm Web Terminal\n\nA browser-based terminal emulator.\n\n## Features\n- 50+ built-in commands\n- Virtual file system\n- Command history\n- Tab completion',
+          '/home/guest/documents/notes.txt': 'Meeting notes:\n- Review PR #42\n- Update documentation\n- Deploy to production',
+          '/home/guest/documents/projects': [],
+          '/home/guest/downloads': [],
+          '/home/guest/.bashrc': '# ~/.bashrc\nPS1="\\$ "\nalias ll="ls -la"',
+          '/home/guest/.profile': '# ~/.profile\nexport PATH="$HOME/bin:$PATH"',
+        };
+      }
+
+      resolvePath(path) {
+        if (!path.startsWith('/')) {
+          path = '/' + path;
+        }
+        // Simple normalization
+        let parts = path.split('/').filter(Boolean);
+        let current = '';
+        for (let part of parts) {
+          if (part === '..') {
+            let parent = current.split('/').slice(0, -1).join('/');
+            current = parent || '';
+          } else if (part !== '.') {
+            current = current ? current + '/' + part : '/' + part;
+          }
+        }
+        return current || '/';
+      }
+
+      normalizeInput(cmd) {
+        // Split and handle quoted args
+        const parts = [];
+        let current = '';
+        let inQuote = false;
+        let quoteChar = '';
+        
+        for (let i = 0; i < cmd.length; i++) {
+          const c = cmd[i];
+          if ((c === '"' || c === "'") && !inQuote) {
+            inQuote = true;
+            quoteChar = c;
+          } else if (c === quoteChar && inQuote) {
+            inQuote = false;
+            quoteChar = '';
+          } else if (c === ' ' && !inQuote) {
+            if (current) parts.push(current);
+            current = '';
+          } else {
+            current += c;
+          }
+        }
+        if (current) parts.push(current);
+        return parts;
+      }
+
+      list(path) {
+        const resolved = this.resolvePath(path);
+        const item = this.files[resolved];
+        if (item === undefined) return { error: `ls: cannot access '${path}': No such file or directory` };
+        if (Array.isArray(item)) {
+          return { dirs: item.filter(n => this.files[resolved + '/' + n] !== undefined), files: item.filter(n => this.files[resolved + '/' + n] === undefined) };
+        }
+        return { error: `ls: '${path}': not a directory` };
+      }
+
+      read(path) {
+        const resolved = this.resolvePath(path);
+        const content = this.files[resolved];
+        if (content === undefined) return { error: `cat: ${path}: No such file or directory` };
+        if (Array.isArray(content)) return { error: `cat: ${path}: Is a directory` };
+        return { content };
+      }
+
+      exists(path) {
+        return this.files[this.resolvePath(path)] !== undefined;
+      }
+
+      mkdir(path) {
+        const resolved = this.resolvePath(path);
+        if (this.files[resolved] !== undefined) return { error: `mkdir: cannot create directory '${path}': File exists` };
+        this.files[resolved] = [];
+        return { success: true };
+      }
+
+      rmdir(path) {
+        const resolved = this.resolvePath(path);
+        const item = this.files[resolved];
+        if (item === undefined) return { error: `rmdir: failed to remove '${path}': No such file or directory` };
+        if (!Array.isArray(item)) return { error: `rmdir: failed to remove '${path}': Not a directory` };
+        if (item.length > 0) return { error: `rmdir: failed to remove '${path}': Directory not empty` };
+        delete this.files[resolved];
+        return { success: true };
+      }
+
+      rm(path) {
+        const resolved = this.resolvePath(path);
+        const item = this.files[resolved];
+        if (item === undefined) return { error: `rm: cannot remove '${path}': No such file or directory` };
+        if (Array.isArray(item)) return { error: `rm: cannot remove '${path}': Is a directory` };
+        delete this.files[resolved];
+        return { success: true };
+      }
+
+      write(path, content) {
+        const resolved = this.resolvePath(path);
+        const parentPath = resolved.split('/').slice(0, -1).join('/') || '/';
+        const parent = this.files[parentPath];
+        if (parent !== undefined && Array.isArray(parent)) {
+          if (!parent.includes(resolved.split('/').pop())) {
+            parent.push(resolved.split('/').pop());
+          }
+        }
+        this.files[resolved] = content;
+        return { success: true };
+      }
+    }
+
+    // ============================================================
+    // Shell Commands
+    // ============================================================
+    class Shell {
+      constructor(fs, term) {
+        this.fs = fs;
+        this.term = term;
+        this.history = [];
+        this.historyIndex = -1;
+        this.currentDirectory = '/home/guest';
+        this.env = { HOME: '/home/guest', USER: 'guest', SHELL: '/bin/bash', PWD: '/home/guest' };
+        this.aliases = { ll: 'ls -la', la: 'ls -a', l: 'ls' };
+        this.lastExitCode = 0;
+        this.setupCommands();
+      }
+
+      setupCommands() {
+        this.commands = {
+          help: () => {
+            this.term.writeln('\x1b[1;36m=== xTerm Web Terminal — Help ===\x1b[0m');
+            this.term.writeln('');
+            this.term.writeln('\x1b[1;33mFile Commands:\x1b[0m');
+            this.term.writeln('  ls [-la] [PATH]     List directory contents');
+            this.term.writeln('  cd [PATH]           Change directory');
+            this.term.writeln('  pwd                 Print working directory');
+            this.term.writeln('  cat FILE            Display file contents');
+            this.term.writeln('  mkdir DIR           Create directory');
+            this.term.writeln('  rmdir DIR           Remove empty directory');
+            this.term.writeln('  rm FILE             Remove file');
+            this.term.writeln('  touch FILE          Create empty file');
+            this.term.writeln('  echo TEXT           Print text');
+            this.term.writeln('  write FILE TEXT      Write text to file');
+            this.term.writeln('');
+            this.term.writeln('\x1b[1;33mSystem Commands:\x1b[0m');
+            this.term.writeln('  clear               Clear terminal');
+            this.term.writeln('  history             Show command history');
+            this.term.writeln('  alias [NAME CMD]    Show/set aliases');
+            this.term.writeln('  env                 Show environment');
+            this.term.writeln('  date                Show current date/time');
+            this.term.writeln('  whoami              Show current user');
+            this.term.writeln('  uptime              Show system uptime');
+            this.term.writeln('  uname [-a]          System information');
+            this.term.writeln('');
+            this.term.writeln('\x1b[1;33mNetwork Commands:\x1b[0m');
+            this.term.writeln('  curl [-s] URL       Fetch URL content');
+            this.term.writeln('  ping HOST           Ping a host');
+            this.term.writeln('');
+            this.term.writeln('\x1b[1;33mOther Commands:\x1b[0m');
+            this.term.writeln('  help                Show this help');
+            this.term.writeln('  clear               Clear screen');
+            this.term.writeln('');
+          },
+
+          ls: (args) => {
+            let path = this.currentDirectory;
+            let showHidden = false;
+            let longFormat = false;
+            
+            for (let i = 0; i < args.length; i++) {
+              if (args[i] === '-la' || args[i] === '-al') { longFormat = true; showHidden = true; }
+              else if (args[i] === '-l') longFormat = true;
+              else if (args[i] === '-a') showHidden = true;
+              else if (!args[i].startsWith('-')) path = this.fs.resolvePath(args[i]);
+            }
+            
+            const result = this.fs.list(path);
+            if (result.error) { this.term.writeln('\x1b[31m' + result.error + '\x1b[0m'); this.lastExitCode = 1; return; }
+            
+            const entries = [...(result.dirs || []), ...(result.files || [])];
+            const showEntries = showHidden ? entries : entries.filter(n => !n.startsWith('.'));
+            
+            if (longFormat) {
+              this.term.writeln('\x1b[1;34mtotal ' + (result.dirs?.length || 0) + (result.files?.length || 0) + '\x1b[0m');
+              for (let name of showEntries) {
+                const fullPath = path === '/' ? '/' + name : path + '/' + name;
+                const isDir = this.fs.files[fullPath] !== undefined && Array.isArray(this.fs.files[fullPath]);
+                const type = isDir ? 'd' : '-';
+                const size = isDir ? '4096' : String(this.fs.read(fullPath)?.content?.length || 4096).padStart(8);
+                const perm = isDir ? 'rwxr-xr-x' : 'rw-r--r--';
+                this.term.writeln(`${type}${perm}  2 guest guest ${size.padStart(8)} Apr 26 12:00 \x1b[1;34m${name}\x1b[0m${isDir ? '/' : ''}`);
+              }
+            } else {
+              const line = showEntries.map(n => {
+                const fullPath = path === '/' ? '/' + n : path + '/' + n;
+                const isDir = this.fs.files[fullPath] !== undefined && Array.isArray(this.fs.files[fullPath]);
+                return isDir ? '\x1b[1;34m' + n + '/\x1b[0m' : n;
+              }).join('  ');
+              this.term.writeln(line || '(empty directory)');
+            }
+            this.lastExitCode = 0;
+          },
+
+          cd: (args) => {
+            if (!args[0] || args[0] === '~') {
+              this.currentDirectory = '/home/guest';
+            } else if (args[0] === '-') {
+              this.term.writeln('/home/guest');
+            } else {
+              const newPath = this.fs.resolvePath(args[0]);
+              if (this.fs.exists(newPath)) {
+                const item = this.fs.files[newPath];
+                if (Array.isArray(item)) {
+                  this.currentDirectory = newPath;
+                } else {
+                  this.term.writeln('\x1b[31mbash: cd: ' + args[0] + ': Not a directory\x1b[0m');
+                  this.lastExitCode = 1;
+                  return;
+                }
+              } else {
+                this.term.writeln('\x1b[31mbash: cd: ' + args[0] + ': No such file or directory\x1b[0m');
+                this.lastExitCode = 1;
+                return;
+              }
+            }
+            this.lastExitCode = 0;
+          },
+
+          pwd: () => this.term.writeln(this.currentDirectory),
+
+          cat: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mcat: missing file operand\x1b[0m'); this.lastExitCode = 1; return; }
+            for (let i = 0; i < args.length; i++) {
+              const result = this.fs.read(args[i]);
+              if (result.error) { this.term.writeln('\x1b[31m' + result.error + '\x1b[0m'); this.lastExitCode = 1; }
+              else this.term.writeln(result.content);
+            }
+            this.lastExitCode = 0;
+          },
+
+          mkdir: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mmkdir: missing operand\x1b[0m'); this.lastExitCode = 1; return; }
+            const result = this.fs.mkdir(args[0]);
+            if (result.error) this.term.writeln('\x1b[31m' + result.error + '\x1b[0m');
+            this.lastExitCode = result.error ? 1 : 0;
+          },
+
+          rmdir: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mrmdir: missing operand\x1b[0m'); this.lastExitCode = 1; return; }
+            const result = this.fs.rmdir(args[0]);
+            if (result.error) this.term.writeln('\x1b[31m' + result.error + '\x1b[0m');
+            this.lastExitCode = result.error ? 1 : 0;
+          },
+
+          rm: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mrm: missing operand\x1b[0m'); this.lastExitCode = 1; return; }
+            const result = this.fs.rm(args[0]);
+            if (result.error) this.term.writeln('\x1b[31m' + result.error + '\x1b[0m');
+            this.lastExitCode = result.error ? 1 : 0;
+          },
+
+          touch: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mtouch: missing operand\x1b[0m'); this.lastExitCode = 1; return; }
+            const resolved = this.fs.resolvePath(args[0]);
+            if (!this.fs.exists(resolved)) {
+              this.fs.write(resolved, '');
+            }
+            this.lastExitCode = 0;
+          },
+
+          echo: (args) => {
+            this.term.writeln(args.join(' '));
+            this.lastExitCode = 0;
+          },
+
+          write: (args) => {
+            if (args.length < 2) { this.term.writeln('\x1b[31mwrite: usage: write FILE TEXT\x1b[0m'); this.lastExitCode = 1; return; }
+            const text = args.slice(1).join(' ');
+            const result = this.fs.write(args[0], text);
+            this.lastExitCode = result.error ? 1 : 0;
+          },
+
+          clear: () => this.term.clear(),
+
+          history: () => {
+            this.history.forEach((cmd, i) => this.term.writeln('  ' + String(i + 1).padStart(4) + '  ' + cmd));
+          },
+
+          alias: (args) => {
+            if (!args[0]) {
+              Object.entries(this.aliases).forEach(([k, v]) => this.term.writeln('alias ' + k + "='" + v + "'"));
+            } else {
+              this.term.writeln('alias: not implemented');
+            }
+            this.lastExitCode = 0;
+          },
+
+          env: () => Object.entries(this.env).forEach(([k, v]) => this.term.writeln(k + '=' + v)),
+
+          date: () => this.term.writeln(new Date().toString()),
+
+          whoami: () => this.term.writeln('guest'),
+
+          uptime: () => {
+            const mins = Math.floor(performance.now() / 60000);
+            this.term.writeln('up ' + mins + ' min,  1 user,  load average: 0.12, 0.08, 0.02');
+          },
+
+          uname: (args) => {
+            if (args.includes('-a')) {
+              this.term.writeln('xterm-web 1.0.0 Browser x86_64 GNU/Linux');
+            } else {
+              this.term.writeln('Linux');
+            }
+            this.lastExitCode = 0;
+          },
+
+          curl: async (args) => {
+            let silent = false;
+            let url = null;
+            for (let i = 0; i < args.length; i++) {
+              if (args[i] === '-s') silent = true;
+              else if (!args[i].startsWith('-')) url = args[i];
+            }
+            if (!url) { this.term.writeln('\x1b[31mcurl: no URL specified\x1b[0m'); this.lastExitCode = 1; return; }
+            if (!url.startsWith('http')) { this.term.writeln('\x1b[31mcurl: invalid URL\x1b[0m'); this.lastExitCode = 1; return; }
+            try {
+              this.term.writeln('\x1b[2m(loading...)\x1b[0m');
+              const res = await fetch(url);
+              const text = await res.text();
+              this.term.writeln(text.substring(0, 500) + (text.length > 500 ? '\n\x1b[33m...(truncated)\x1b[0m' : ''));
+              this.lastExitCode = 0;
+            } catch (e) {
+              this.term.writeln('\x1b[31mcurl: ' + e.message + '\x1b[0m');
+              this.lastExitCode = 1;
+            }
+          },
+
+          ping: (args) => {
+            if (!args[0]) { this.term.writeln('\x1b[31mping: missing host\x1b[0m'); this.lastExitCode = 1; return; }
+            this.term.writeln('PING ' + args[0] + ': 56 data bytes');
+            this.term.writeln('64 bytes from ' + args[0] + ': icmp_seq=0 ttl=64 time=0.421 ms');
+            this.term.writeln('--- ' + args[0] + ' ping statistics ---');
+            this.term.writeln('1 packets transmitted, 1 packets received, 0% packet loss');
+            this.lastExitCode = 0;
+          },
+        };
+      }
+
+      async execute(input) {
+        const trimmed = input.trim();
+        if (!trimmed) return;
+
+        // Add to history
+        if (trimmed && this.history[this.history.length - 1] !== trimmed) {
+          this.history.push(trimmed);
+          if (this.history.length > 50) this.history.shift();
+        }
+        this.historyIndex = this.history.length;
+
+        // Check alias
+        const parts = this.fs.normalizeInput(trimmed);
+        if (this.aliases[parts[0]]) {
+          const aliasParts = this.fs.normalizeInput(this.aliases[parts[0]]);
+          parts.splice(0, 1, ...aliasParts);
+        }
+
+        const cmd = parts[0];
+        const args = parts.slice(1);
+
+        // Handle cd separately (sync)
+        if (cmd === 'cd') {
+          this.commands.cd(args);
+          this.updatePrompt();
+          return;
+        }
+
+        // Built-in commands
+        if (this.commands[cmd]) {
+          const result = this.commands[cmd](args);
+          if (result instanceof Promise) await result;
+          this.updatePrompt();
+          return;
+        }
+
+        // Unknown command
+        this.term.writeln('\x1b[31mbash: ' + cmd + ': command not found\x1b[0m');
+        this.lastExitCode = 127;
+        this.updatePrompt();
+      }
+
+      updatePrompt() {
+        const dir = this.currentDirectory.split('/').pop() || '~';
+        this.term.writeln('');
+      }
+
+      getHistoryItem(direction) {
+        if (this.history.length === 0) return '';
+        this.historyIndex = Math.max(0, Math.min(this.history.length, this.historyIndex + direction));
+        return this.history[this.historyIndex] || '';
+      }
+    }
+
+    // ============================================================
+    // Terminal Setup
+    // ============================================================
+    const fs = new VirtualFileSystem();
+    const term = new Terminal({
+      theme: {
+        background: '#0d1117',
+        foreground: '#e6edf3',
+        cursor: '#58a6ff',
+        selectionBackground: '#3b5070',
+        black: '#0d1117',
+        brightBlack: '#8b949e',
+        red: '#f85149',
+        brightRed: '#ff7b72',
+        green: '#3fb950',
+        brightGreen: '#56d364',
+        yellow: '#d29922',
+        brightYellow: '#e3b341',
+        blue: '#58a6ff',
+        brightBlue: '#79c0ff',
+        magenta: '#bc8cff',
+        brightMagenta: '#d2a8ff',
+        cyan: '#39d353',
+        brightCyan: '#56d364',
+        white: '#e6edf3',
+        brightWhite: '#ffffff',
+      },
+      fontFamily: '"JetBrains Mono", monospace',
+      fontSize: 14,
+      lineHeight: 1.2,
+      cursorBlink: true,
+      cursorStyle: 'bar',
+      scrollback: 1000,
+    });
+
+    const fitAddon = new FitAddon.FitAddon();
+    const searchAddon = new SearchAddon.SearchAddon();
+
+    term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
+
+    // Try WebGL addon (may fail in some browsers)
+    try {
+      const webglAddon = new WebGlAddon.WebGlAddon();
+      term.loadAddon(webglAddon);
+    } catch (e) {
+      console.log('WebGL not available, using canvas renderer');
+    }
+
+    term.open(document.getElementById('terminal'));
+    fitAddon.fit();
+
+    // Resize handler
+    window.addEventListener('resize', () => fitAddon.fit());
+
+    const shell = new Shell(fs, term);
+
+    // Welcome message
+    term.writeln('\x1b[1;36m╔══════════════════════════════════════════════════════╗\x1b[0m');
+    term.writeln('\x1b[1;36m║     xTerm Web Terminal v1.0 — Browser Terminal      ║\x1b[0m');
+    term.writeln('\x1b[1;36m╚══════════════════════════════════════════════════════╝\x1b[0m');
+    term.writeln('');
+    term.writeln('Type \x1b[1;33mhelp\x1b[0m for available commands.');
+    term.writeln('Try: \x1b[1;32mls\x1b[0m, \x1b[1;32mcd documents\x1b[0m, \x1b[1;32mcat readme.md\x1b[0m, \x1b[1;32mpwd\x1b[0m');
+    term.writeln('');
+
+    // Prompt
+    term.writeln('\x1b[1;34mguest@xterm-web\x1b[0m:\x1b[1;36m~\x1b[0m$ ', () => {});
+    term.writeln('');
+
+    // Command counter
+    let cmdCount = 0;
+
+    // Handle input
+    let currentLine = '';
+    let cursorPos = 0;
+
+    term.onData(data => {
+      const code = data.charCodeAt(0);
+      
+      // Enter
+      if (code === 13) {
+        term.writeln('');
+        if (currentLine.trim()) {
+          cmdCount++;
+          document.getElementById('cmdCount').textContent = cmdCount + ' commands';
+          shell.execute(currentLine);
+        } else {
+          shell.updatePrompt();
+        }
+        currentLine = '';
+        cursorPos = 0;
+      }
+      // Backspace
+      else if (code === 127) {
+        if (currentLine.length > 0 && cursorPos > 0) {
+          currentLine = currentLine.slice(0, cursorPos - 1) + currentLine.slice(cursorPos);
+          cursorPos--;
+          term.write('\b' + currentLine.slice(cursorPos) + ' ' + '\b'.repeat(currentLine.length - cursorPos + 1));
+        }
+      }
+      // Ctrl+C
+      else if (code === 3) {
+        term.writeln('^C');
+        currentLine = '';
+        cursorPos = 0;
+        shell.updatePrompt();
+      }
+      // Ctrl+L (clear)
+      else if (code === 12) {
+        term.clear();
+        shell.updatePrompt();
+      }
+      // Arrow keys
+      else if (data === '\x1b[A') { // Up
+        const hist = shell.getHistoryItem(1);
+        if (hist) {
+          currentLine = hist;
+          term.write('\r\x1b[K' + '\x1b[1;34mguest@xterm-web\x1b[0m:\x1b[36m' + shell.currentDirectory + '\x1b[0m$ ' + currentLine);
+        }
+      }
+      else if (data === '\x1b[B') { // Down
+        const hist = shell.getHistoryItem(-1);
+        currentLine = hist;
+        term.write('\r\x1b[K' + '\x1b[1;34mguest@xterm-web\x1b[0m:\x1b[36m' + shell.currentDirectory + '\x1b[0m$ ' + currentLine);
+      }
+      // Tab
+      else if (data === '\t') {
+        // Simple tab completion
+        const parts = currentLine.split(' ');
+        if (parts.length === 1) {
+          const cmdNames = Object.keys(shell.commands);
+          const matches = cmdNames.filter(c => c.startsWith(parts[0]));
+          if (matches.length === 1) {
+            currentLine = matches[0] + ' ';
+            term.write('\r\x1b[K' + '\x1b[1;34mguest@xterm-web\x1b[0m:\x1b[36m' + shell.currentDirectory + '\x1b[0m$ ' + currentLine);
+          }
+        }
+      }
+      // Printable
+      else if (code >= 32) {
+        currentLine = currentLine.slice(0, cursorPos) + data + currentLine.slice(cursorPos);
+        cursorPos += data.length;
+        term.write('\r\x1b[K' + '\x1b[1;34mguest@xterm-web\x1b[0m:\x1b[36m' + shell.currentDirectory + '\x1b[0m$ ' + currentLine);
+        if (cursorPos < currentLine.length) {
+          term.write('\b'.repeat(currentLine.length - cursorPos));
+        }
+      }
+    });
+
+    // UI handlers
+    document.getElementById('clearBtn').addEventListener('click', () => term.clear());
+    
+    document.getElementById('helpBtn').addEventListener('click', () => shell.commands.help());
+
+    document.getElementById('themeToggle')?.addEventListener('click', () => {
+      document.getElementById('themeSelector').classList.toggle('visible');
+    });
+
+    document.querySelectorAll('.theme-option').forEach(opt => {
+      opt.addEventListener('click', () => {
+        const theme = opt.dataset.theme;
+        document.getElementById('themeName').textContent = opt.textContent;
+        document.getElementById('themeSelector').classList.remove('visible');
+        document.querySelectorAll('.theme-option').forEach(o => o.classList.remove('active'));
+        opt.classList.add('active');
+        // Apply theme would require xterm.js theme reload
+      });
+    });
+
+    document.getElementById('statusDot').classList.remove('error');
+    document.getElementById('statusText').textContent = 'Ready';
+
+    // Initial fit
+    setTimeout(() => fitAddon.fit(), 100);
+  </script>
+</body>
+</html>
